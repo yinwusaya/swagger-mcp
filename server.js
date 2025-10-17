@@ -1,6 +1,7 @@
 const express = require('express');
 const axios = require('axios');
 const config = require('./config');
+const path = require('path');
 
 const app = express();
 const PORT = config.port;
@@ -8,6 +9,9 @@ const SWAGGER_URL = config.swaggerUrl;
 
 // 启用解析 JSON 请求体
 app.use(express.json());
+
+// 提供静态文件服务
+app.use(express.static('.'));
 
 // 允许跨域请求
 app.use((req, res, next) => {
@@ -50,24 +54,45 @@ function findApiByName(swaggerDoc, apiName) {
   const paths = swaggerDoc.paths;
   const result = [];
   
+  // 确保apiName存在且有toLowerCase方法
+  if (!apiName || typeof apiName !== 'string') {
+    return result;
+  }
+  
   for (const path in paths) {
     const pathItem = paths[path];
     for (const method in pathItem) {
       const operation = pathItem[method];
       // 匹配操作ID或者摘要
-      if ((operation.operationId && operation.operationId.toLowerCase().includes(apiName.toLowerCase())) ||
-          (operation.summary && operation.summary.toLowerCase().includes(apiName.toLowerCase()))) {
-        result.push({
-          path,
-          method: method.toUpperCase(),
-          operationId: operation.operationId,
-          summary: operation.summary,
-          description: operation.description,
-          tags: operation.tags,
-          parameters: operation.parameters,
-          requestBody: operation.requestBody,
-          responses: operation.responses
-        });
+      if (operation) {
+        const operationId = operation.operationId;
+        const summary = operation.summary;
+        
+        if (operationId && typeof operationId === 'string' && operationId.toLowerCase().includes(apiName.toLowerCase())) {
+          result.push({
+            path,
+            method: method.toUpperCase(),
+            operationId: operation.operationId,
+            summary: operation.summary,
+            description: operation.description,
+            tags: operation.tags,
+            parameters: operation.parameters,
+            requestBody: operation.requestBody,
+            responses: operation.responses
+          });
+        } else if (summary && typeof summary === 'string' && summary.toLowerCase().includes(apiName.toLowerCase())) {
+          result.push({
+            path,
+            method: method.toUpperCase(),
+            operationId: operation.operationId,
+            summary: operation.summary,
+            description: operation.description,
+            tags: operation.tags,
+            parameters: operation.parameters,
+            requestBody: operation.requestBody,
+            responses: operation.responses
+          });
+        }
       }
     }
   }
@@ -80,22 +105,32 @@ function findApisByTag(swaggerDoc, tagName) {
   const paths = swaggerDoc.paths;
   const result = [];
   
+  // 确保tagName存在且有toLowerCase方法
+  if (!tagName || typeof tagName !== 'string') {
+    return result;
+  }
+  
   for (const path in paths) {
     const pathItem = paths[path];
     for (const method in pathItem) {
       const operation = pathItem[method];
-      if (operation.tags && operation.tags.some(tag => tag.toLowerCase().includes(tagName.toLowerCase()))) {
-        result.push({
-          path,
-          method: method.toUpperCase(),
-          operationId: operation.operationId,
-          summary: operation.summary,
-          description: operation.description,
-          tags: operation.tags,
-          parameters: operation.parameters,
-          requestBody: operation.requestBody,
-          responses: operation.responses
-        });
+      if (operation && operation.tags && Array.isArray(operation.tags)) {
+        for (const tag of operation.tags) {
+          if (tag && typeof tag === 'string' && tag.toLowerCase().includes(tagName.toLowerCase())) {
+            result.push({
+              path,
+              method: method.toUpperCase(),
+              operationId: operation.operationId,
+              summary: operation.summary,
+              description: operation.description,
+              tags: operation.tags,
+              parameters: operation.parameters,
+              requestBody: operation.requestBody,
+              responses: operation.responses
+            });
+            break; // 找到匹配项后跳出循环
+          }
+        }
       }
     }
   }
