@@ -1,0 +1,43 @@
+{
+  "name": "swagger-mcp",
+  "version": "1.0.0",
+  "description": "A service for querying and generating Swagger API documentation and TypeScript types via MCP protocol",
+  "main": "mcp-server.js",
+  "bin": {
+    "swagger-mcp": "./mcp-server.js"
+  },
+  "files": [
+    "mcp-server.js",
+    "config.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node server.js",
+    "start:mcp": "node mcp-server.js",
+    "dev": "nodemon server.js",
+    "dev:mcp": "nodemon mcp-server.js",
+    "test:publish": "node test-publish.js"
+  },
+  "keywords": [
+    "swagger",
+    "mcp",
+    "api",
+    "documentation",
+    "typescript",
+    "openapi"
+  ],
+  "author": "Your Name",
+  "license": "ISC",
+  "packageManager": "pnpm@10.16.1",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.1",
+    "axios": "^1.12.2",
+    "dotenv": "^16.4.5",
+    "express": "^5.1.0",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.10"
+  }
+}
