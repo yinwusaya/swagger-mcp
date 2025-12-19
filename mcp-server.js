@@ -21,9 +21,8 @@ const server = new McpServer(
   }
 );
 
-// 缓存Swagger文档
-let cachedSwaggerDoc = null;
-let lastFetchTime = 0;
+// 缓存Swagger文档 - 改为Map结构，以URL为键
+let swaggerDocCache = new Map();
 const CACHE_DURATION = config.cacheDuration;
 const SWAGGER_URL = config.swaggerUrl;
 
@@ -31,26 +30,74 @@ const SWAGGER_URL = config.swaggerUrl;
 async function fetchSwaggerDoc(url = SWAGGER_URL) {
   console.log(`[DEBUG] 开始获取Swagger文档，URL: ${url}`);
   const now = Date.now();
+  
+  // 获取该URL对应的缓存
+  let cacheEntry = swaggerDocCache.get(url);
+  
   // 如果有缓存且未过期，则直接返回缓存内容
-  if (cachedSwaggerDoc && (now - lastFetchTime) < CACHE_DURATION) {
-    console.log('[DEBUG] 使用缓存的Swagger文档');
-    return cachedSwaggerDoc;
+  if (cacheEntry && (now - cacheEntry.lastFetchTime) < CACHE_DURATION) {
+    console.log(`[DEBUG] 使用缓存的Swagger文档，URL: ${url}`);
+    return cacheEntry.cachedSwaggerDoc;
   }
   
   try {
     console.log('[DEBUG] 正在从远程获取Swagger文档...');
     const response = await axios.get(url);
     console.log('[DEBUG] 成功获取Swagger文档');
-    cachedSwaggerDoc = response.data;
-    lastFetchTime = now;
-    return cachedSwaggerDoc;
+    
+    // 验证响应数据
+    if (!response || !response.data) {
+      console.error('[ERROR] 获取的Swagger文档数据为空');
+      // 如果有缓存，返回缓存内容
+      if (cacheEntry && cacheEntry.cachedSwaggerDoc) {
+        console.log(`[DEBUG] 返回缓存的Swagger文档，URL: ${url}`);
+        return cacheEntry.cachedSwaggerDoc;
+      }
+      return null;
+    }
+    
+    // 处理响应数据，确保它是JSON对象而不是字符串
+    let swaggerDocData = response.data;
+    if (typeof swaggerDocData === 'string') {
+      console.log('[DEBUG] 响应数据是字符串，尝试解析为JSON');
+      try {
+        swaggerDocData = JSON.parse(swaggerDocData);
+      } catch (parseError) {
+        console.error('[ERROR] 解析Swagger文档JSON时出错:', parseError.message);
+        // 如果有缓存，返回缓存内容
+        if (cacheEntry && cacheEntry.cachedSwaggerDoc) {
+          console.log(`[DEBUG] 返回缓存的Swagger文档，URL: ${url}`);
+          return cacheEntry.cachedSwaggerDoc;
+        }
+        return null;
+      }
+    }
+    
+    // 验证解析后的数据
+    if (!swaggerDocData || typeof swaggerDocData !== 'object') {
+      console.error('[ERROR] 解析后的Swagger文档不是有效的对象');
+      // 如果有缓存，返回缓存内容
+      if (cacheEntry && cacheEntry.cachedSwaggerDoc) {
+        console.log(`[DEBUG] 返回缓存的Swagger文档，URL: ${url}`);
+        return cacheEntry.cachedSwaggerDoc;
+      }
+      return null;
+    }
+    
+    // 更新该URL的缓存
+    swaggerDocCache.set(url, {
+      cachedSwaggerDoc: swaggerDocData,
+      lastFetchTime: now
+    });
+    
+    return swaggerDocData;
   } catch (error) {
     console.error('获取 Swagger 文档失败:', error.message);
     console.error('错误详情:', error);
     // 如果获取失败但有缓存，返回缓存内容
-    if (cachedSwaggerDoc) {
-      console.log('[DEBUG] 返回缓存的Swagger文档');
-      return cachedSwaggerDoc;
+    if (cacheEntry && cacheEntry.cachedSwaggerDoc) {
+      console.log(`[DEBUG] 返回缓存的Swagger文档，URL: ${url}`);
+      return cacheEntry.cachedSwaggerDoc;
     }
     return null;
   }
@@ -59,6 +106,13 @@ async function fetchSwaggerDoc(url = SWAGGER_URL) {
 // 根据接口名称查找接口信息
 function findApiByName(swaggerDoc, apiName) {
   console.log(`[DEBUG] 开始根据名称查找API: ${apiName}`);
+  
+  // 检查swaggerDoc和paths是否存在
+  if (!swaggerDoc || !swaggerDoc.paths) {
+    console.log('[DEBUG] Swagger文档或paths不存在');
+    return [];
+  }
+  
   const paths = swaggerDoc.paths;
   const result = [];
   
@@ -68,13 +122,20 @@ function findApiByName(swaggerDoc, apiName) {
     return result;
   }
   
-  console.log(`[DEBUG] 在${Object.keys(paths).length}个路径中搜索API`);
+  try {
+    console.log(`[DEBUG] 在${Object.keys(paths).length}个路径中搜索API`);
+  } catch (e) {
+    console.log('[DEBUG] 无法获取路径数量');
+    return result;
+  }
   
   // 转换为小写进行比较，同时保留原始大小写比较
   const searchName = apiName.toLowerCase();
   
   for (const path in paths) {
     const pathItem = paths[path];
+    if (!pathItem) continue;
+    
     for (const method in pathItem) {
       const operation = pathItem[method];
       // 匹配操作ID或者摘要
@@ -141,6 +202,13 @@ function findApiByName(swaggerDoc, apiName) {
 // 根据标签查找接口信息
 function findApisByTag(swaggerDoc, tagName) {
   console.log(`[DEBUG] 开始根据标签查找API: ${tagName}`);
+  
+  // 检查swaggerDoc和paths是否存在
+  if (!swaggerDoc || !swaggerDoc.paths) {
+    console.log('[DEBUG] Swagger文档或paths不存在');
+    return [];
+  }
+  
   const paths = swaggerDoc.paths;
   const result = [];
   
@@ -150,13 +218,20 @@ function findApisByTag(swaggerDoc, tagName) {
     return result;
   }
   
-  console.log(`[DEBUG] 在${Object.keys(paths).length}个路径中搜索标签`);
+  try {
+    console.log(`[DEBUG] 在${Object.keys(paths).length}个路径中搜索标签`);
+  } catch (e) {
+    console.log('[DEBUG] 无法获取路径数量');
+    return result;
+  }
   
   // 转换为小写进行比较，同时保留原始大小写比较
   const searchTag = tagName.toLowerCase();
   
   for (const path in paths) {
     const pathItem = paths[path];
+    if (!pathItem) continue;
+    
     for (const method in pathItem) {
       const operation = pathItem[method];
       if (operation && operation.tags && Array.isArray(operation.tags)) {
@@ -516,7 +591,7 @@ server.registerTool(
     title: "为指定的API生成TypeScript类型定义",
     description: "为指定的API生成TypeScript类型定义",
     inputSchema: {
-      name: z.string().describe("API名称"),
+      name: z.string().describe("API接口地址或API名称"),
       url: z.string().optional().describe("可选的Swagger文档URL")
     }
   },

@@ -14,6 +14,17 @@ async function testMCPService() {
   console.log('Test completed.');
 }
 
+// 测试缓存功能
+async function testCaching() {
+  console.log('Testing caching functionality...');
+  
+  // 这里可以添加一些测试代码来验证缓存是否正常工作
+  // 但由于我们没有实际的Swagger文档URL，这里只是示意
+  
+  console.log('Caching test completed.');
+}
+
 if (require.main === module) {
   testMCPService().catch(console.error);
+  testCaching().catch(console.error);
 }

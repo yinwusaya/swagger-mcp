@@ -12,6 +12,19 @@ AI生成的代码，请根据实际需求进行调整和优化。
 - 支持缓存机制提高性能
 - 提供标准 MCP 工具接口
 
+## 安装
+
+### 作为依赖安装到项目中
+
+```bash
+npm install swagger-mcp
+```
+
+### 通过npx直接使用
+
+```bash
+npx swagger-mcp
+```
 
 ## 配置
 
@@ -21,7 +34,7 @@ AI生成的代码，请根据实际需求进行调整和优化。
 # 端口号 (仅 REST API 模式)
 PORT=3000
 
-# Swagger 文档地址
+# 默认Swagger文档地址
 SWAGGER_URL=https://xxxx.com/erp/v3/api-docs/spring
 
 # 缓存时间（毫秒）
@@ -32,16 +45,9 @@ CACHE_DURATION=300000
 
 ### MCP 模式
 
-请根据实际情况调整
 ``` json
   {
-      "command": "node",
-      "args": [
-        "c:...\\swagger-mcp\\mcp-server.js"
-      ],
-      "env": {
-        "SWAGGER_URL": "https://xxx/v3/api-docs/spring"
-      }
+
   }
 ```
 
@@ -52,8 +58,12 @@ CACHE_DURATION=300000
 3. `generate_typescript_types` - 为指定的 API 生成 TypeScript 类型定义
 4. `get_full_documentation` - 获取完整的 Swagger 文档
 
+所有工具都支持以下参数：
+- `url`: 可选，直接指定Swagger文档URL
+
 ## 使用示例
 
+或者使用标准的MCP协议进行通信。
 
 ## License
 
