@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__local-swagger__search_api_by_name",
+      "mcp__local-swagger__generate_typescript_types",
+      "mcp__local-swagger__get_full_documentation"
+    ]
+  }
+}

@@ -103,48 +103,92 @@ async function fetchSwaggerDoc(url = SWAGGER_URL) {
   }
 }
 
+// 规范化路径 - 提取路径的核心部分用于匹配
+function normalizePath(path) {
+  if (!path || typeof path !== 'string') return '';
+  // 移除开头的斜杠，统一格式
+  return path.replace(/^\/+/, '').toLowerCase();
+}
+
+// 检查路径是否匹配 - 支持模糊匹配
+function isPathMatch(apiPath, searchName) {
+  if (!apiPath || !searchName) return false;
+
+  const normalizedPath = normalizePath(apiPath);
+  const normalizedSearch = normalizePath(searchName);
+
+  // 1. 完全包含匹配
+  if (normalizedPath.includes(normalizedSearch) || normalizedSearch.includes(normalizedPath)) {
+    return true;
+  }
+
+  // 2. 提取搜索词的路径尾部进行匹配
+  // 例如: "whiskey/smoke/gas/list" 提取 "smoke/gas/list" 来匹配 "/smoke/gas/list"
+  const searchParts = normalizedSearch.split('/');
+  const pathParts = normalizedPath.split('/');
+
+  // 尝试从搜索词的不同位置开始匹配
+  for (let i = 0; i < searchParts.length; i++) {
+    const partialSearch = searchParts.slice(i).join('/');
+    if (partialSearch.length > 0 && normalizedPath.includes(partialSearch)) {
+      return true;
+    }
+  }
+
+  // 3. 检查路径的尾部是否与搜索词的尾部匹配
+  for (let i = 1; i <= Math.min(searchParts.length, pathParts.length); i++) {
+    const searchTail = searchParts.slice(-i).join('/');
+    const pathTail = pathParts.slice(-i).join('/');
+    if (searchTail === pathTail && searchTail.length > 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 // 根据接口名称查找接口信息
 function findApiByName(swaggerDoc, apiName) {
   console.log(`[DEBUG] 开始根据名称查找API: ${apiName}`);
-  
+
   // 检查swaggerDoc和paths是否存在
   if (!swaggerDoc || !swaggerDoc.paths) {
     console.log('[DEBUG] Swagger文档或paths不存在');
     return [];
   }
-  
+
   const paths = swaggerDoc.paths;
   const result = [];
-  
+
   // 确保apiName存在且有toLowerCase方法
   if (!apiName || typeof apiName !== 'string') {
     console.log('[DEBUG] API名称无效');
     return result;
   }
-  
+
   try {
     console.log(`[DEBUG] 在${Object.keys(paths).length}个路径中搜索API`);
   } catch (e) {
     console.log('[DEBUG] 无法获取路径数量');
     return result;
   }
-  
+
   // 转换为小写进行比较，同时保留原始大小写比较
   const searchName = apiName.toLowerCase();
-  
+
   for (const path in paths) {
     const pathItem = paths[path];
     if (!pathItem) continue;
-    
+
     for (const method in pathItem) {
       const operation = pathItem[method];
       // 匹配操作ID或者摘要
       if (operation) {
         const operationId = operation.operationId;
         const summary = operation.summary;
-        
+
         // 检查操作ID是否匹配
-        if (operationId && typeof operationId === 'string' && 
+        if (operationId && typeof operationId === 'string' &&
             (operationId.toLowerCase().includes(searchName) || operationId.includes(apiName))) {
           console.log(`[DEBUG] 找到匹配的操作ID: ${operationId}`);
           result.push({
@@ -158,9 +202,9 @@ function findApiByName(swaggerDoc, apiName) {
             requestBody: operation.requestBody,
             responses: operation.responses
           });
-        } 
+        }
         // 检查摘要是否匹配
-        else if (summary && typeof summary === 'string' && 
+        else if (summary && typeof summary === 'string' &&
                  (summary.toLowerCase().includes(searchName) || summary.includes(apiName))) {
           console.log(`[DEBUG] 找到匹配的摘要: ${summary}`);
           result.push({
@@ -175,9 +219,8 @@ function findApiByName(swaggerDoc, apiName) {
             responses: operation.responses
           });
         }
-        // 检查路径是否匹配
-        else if (path && typeof path === 'string' && 
-                 (path.toLowerCase().includes(searchName) || path.includes(apiName))) {
+        // 检查路径是否匹配 - 使用增强的路径匹配
+        else if (path && typeof path === 'string' && isPathMatch(path, apiName)) {
           console.log(`[DEBUG] 找到匹配的路径: ${path}`);
           result.push({
             path,
@@ -194,7 +237,7 @@ function findApiByName(swaggerDoc, apiName) {
       }
     }
   }
-  
+
   console.log(`[DEBUG] 找到 ${result.length} 个匹配的API`);
   return result;
 }
@@ -268,10 +311,18 @@ function convertSchemaToType(schema, components, typeName = 'RootObject', isRoot
     console.log('[DEBUG] Schema为空，返回any');
     return 'any';
   }
-  
-  // 引用类型
+
+  // 引用类型 - 支持 OpenAPI 3.0 (#/components/schemas/) 和 Swagger 2.0 (#/definitions/)
   if (schema.$ref) {
-    const refPath = schema.$ref.replace('#/components/schemas/', '');
+    let refPath = schema.$ref;
+    // 处理 OpenAPI 3.0 格式
+    if (refPath.startsWith('#/components/schemas/')) {
+      refPath = refPath.replace('#/components/schemas/', '');
+    }
+    // 处理 Swagger 2.0 格式
+    else if (refPath.startsWith('#/definitions/')) {
+      refPath = refPath.replace('#/definitions/', '');
+    }
     console.log(`[DEBUG] 处理引用类型: ${refPath}`);
     return refPath;
   }
@@ -301,17 +352,29 @@ function convertSchemaToType(schema, components, typeName = 'RootObject', isRoot
         if (schema.properties) {
           console.log('[DEBUG] 处理对象类型');
           let typeStr = '';
+
+          // 添加类型的 JSDoc 注释
+          if (isRoot && schema.description) {
+            typeStr += `/** ${schema.description} */\n`;
+          }
+
           if (isRoot) {
             typeStr += `export interface ${typeName} {\n`;
           } else {
             typeStr += `{\n`;
           }
-          
+
           for (const prop in schema.properties) {
             const propSchema = schema.properties[prop];
             const required = schema.required && schema.required.includes(prop);
             const propType = convertSchemaToType(propSchema, components, `${typeName}_${prop}`, false);
             const propName = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(prop) ? prop : `"${prop}"`;
+
+            // 添加字段的 JSDoc 注释
+            if (propSchema.description) {
+              typeStr += `  /** ${propSchema.description} */\n`;
+            }
+
             typeStr += `  ${propName}${required ? '' : '?'}: ${propType};\n`;
           }
           typeStr += '}';
@@ -352,49 +415,102 @@ function convertSchemaToType(schema, components, typeName = 'RootObject', isRoot
 // 生成TypeScript类型定义
 function generateTypescriptTypes(swaggerDoc, apiInfo) {
   console.log('[DEBUG] 开始生成TypeScript类型定义');
-  if (!swaggerDoc || !swaggerDoc.components || !swaggerDoc.components.schemas) {
-    console.log('[DEBUG] Swagger文档中没有schemas定义');
+
+  // 支持 OpenAPI 3.0 (components.schemas) 和 Swagger 2.0 (definitions)
+  let schemas = null;
+  if (swaggerDoc.components && swaggerDoc.components.schemas) {
+    schemas = swaggerDoc.components.schemas;
+    console.log('[DEBUG] 使用 OpenAPI 3.0 格式的 schemas');
+  } else if (swaggerDoc.definitions) {
+    schemas = swaggerDoc.definitions;
+    console.log('[DEBUG] 使用 Swagger 2.0 格式的 definitions');
+  }
+
+  if (!schemas) {
+    console.log('[DEBUG] Swagger文档中没有schemas或definitions定义');
     return '';
   }
-  
-  const schemas = swaggerDoc.components.schemas;
   let typeDefinitions = '';
-  
+
   // 收集API中涉及的类型
   const involvedTypes = new Set();
-  
-  // 从requestBody中提取类型
+
+  // 从requestBody中提取类型 - 支持 OpenAPI 3.0 和 Swagger 2.0
   if (apiInfo.requestBody && apiInfo.requestBody.content) {
-    console.log('[DEBUG] 从requestBody中提取类型');
+    // OpenAPI 3.0 格式
+    console.log('[DEBUG] 从requestBody中提取类型 (OpenAPI 3.0)');
     for (const contentType in apiInfo.requestBody.content) {
       const schema = apiInfo.requestBody.content[contentType].schema;
       if (schema && schema.$ref) {
-        const typeName = schema.$ref.replace('#/components/schemas/', '');
+        let typeName = schema.$ref;
+        if (typeName.startsWith('#/components/schemas/')) {
+          typeName = typeName.replace('#/components/schemas/', '');
+        } else if (typeName.startsWith('#/definitions/')) {
+          typeName = typeName.replace('#/definitions/', '');
+        }
         involvedTypes.add(typeName);
         console.log(`[DEBUG] 添加requestBody引用类型: ${typeName}`);
       } else if (schema) {
-        // 处理内联定义的schema
         collectTypesFromSchema(schema, involvedTypes, schemas);
       }
     }
+  } else if (apiInfo.parameters) {
+    // Swagger 2.0 格式 - 从 parameters 中查找 body 类型的参数
+    console.log('[DEBUG] 从parameters中提取类型 (Swagger 2.0)');
+    for (const param of apiInfo.parameters) {
+      if (param.in === 'body' && param.schema) {
+        if (param.schema.$ref) {
+          let typeName = param.schema.$ref;
+          if (typeName.startsWith('#/components/schemas/')) {
+            typeName = typeName.replace('#/components/schemas/', '');
+          } else if (typeName.startsWith('#/definitions/')) {
+            typeName = typeName.replace('#/definitions/', '');
+          }
+          involvedTypes.add(typeName);
+          console.log(`[DEBUG] 添加parameter引用类型: ${typeName}`);
+        } else {
+          collectTypesFromSchema(param.schema, involvedTypes, schemas);
+        }
+      }
+    }
   }
-  
-  // 从responses中提取类型
+
+  // 从responses中提取类型 - 支持 OpenAPI 3.0 和 Swagger 2.0
   if (apiInfo.responses) {
     console.log('[DEBUG] 从responses中提取类型');
     for (const statusCode in apiInfo.responses) {
       const response = apiInfo.responses[statusCode];
+      // OpenAPI 3.0 格式
       if (response.content) {
         for (const contentType in response.content) {
           const schema = response.content[contentType].schema;
           if (schema && schema.$ref) {
-            const typeName = schema.$ref.replace('#/components/schemas/', '');
+            let typeName = schema.$ref;
+            if (typeName.startsWith('#/components/schemas/')) {
+              typeName = typeName.replace('#/components/schemas/', '');
+            } else if (typeName.startsWith('#/definitions/')) {
+              typeName = typeName.replace('#/definitions/', '');
+            }
             involvedTypes.add(typeName);
             console.log(`[DEBUG] 添加response引用类型: ${typeName}`);
           } else if (schema) {
-            // 处理内联定义的schema
             collectTypesFromSchema(schema, involvedTypes, schemas);
           }
+        }
+      }
+      // Swagger 2.0 格式 - 直接使用 schema 属性
+      else if (response.schema) {
+        if (response.schema.$ref) {
+          let typeName = response.schema.$ref;
+          if (typeName.startsWith('#/components/schemas/')) {
+            typeName = typeName.replace('#/components/schemas/', '');
+          } else if (typeName.startsWith('#/definitions/')) {
+            typeName = typeName.replace('#/definitions/', '');
+          }
+          involvedTypes.add(typeName);
+          console.log(`[DEBUG] 添加response引用类型: ${typeName}`);
+        } else {
+          collectTypesFromSchema(response.schema, involvedTypes, schemas);
         }
       }
     }
@@ -430,9 +546,15 @@ function generateTypescriptTypes(swaggerDoc, apiInfo) {
 function collectTypesFromSchema(schema, involvedTypes, schemas) {
   console.log('[DEBUG] 从schema中收集类型引用');
   if (!schema) return;
-  
+
   if (schema.$ref) {
-    const typeName = schema.$ref.replace('#/components/schemas/', '');
+    let typeName = schema.$ref;
+    // 支持 OpenAPI 3.0 和 Swagger 2.0 格式
+    if (typeName.startsWith('#/components/schemas/')) {
+      typeName = typeName.replace('#/components/schemas/', '');
+    } else if (typeName.startsWith('#/definitions/')) {
+      typeName = typeName.replace('#/definitions/', '');
+    }
     involvedTypes.add(typeName);
     console.log(`[DEBUG] 添加引用类型: ${typeName}`);
   } else if (schema.properties) {
@@ -455,9 +577,15 @@ function collectTypesFromSchema(schema, involvedTypes, schemas) {
 function collectReferencedTypes(schema, collectedTypes, schemas) {
   console.log('[DEBUG] 收集schema中引用的类型');
   if (!schema) return;
-  
+
   if (schema.$ref) {
-    const typeName = schema.$ref.replace('#/components/schemas/', '');
+    let typeName = schema.$ref;
+    // 支持 OpenAPI 3.0 和 Swagger 2.0 格式
+    if (typeName.startsWith('#/components/schemas/')) {
+      typeName = typeName.replace('#/components/schemas/', '');
+    } else if (typeName.startsWith('#/definitions/')) {
+      typeName = typeName.replace('#/definitions/', '');
+    }
     if (!collectedTypes.has(typeName)) {
       collectedTypes.add(typeName);
       console.log(`[DEBUG] 添加新类型: ${typeName}`);
