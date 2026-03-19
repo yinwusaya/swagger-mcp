@@ -3,11 +3,14 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "type": "module",
   "scripts": {
     "start": "node server.js",
     "start:mcp": "node mcp-server.js",
     "dev": "nodemon server.js",
-    "dev:mcp": "nodemon mcp-server.js"
+    "dev:mcp": "nodemon mcp-server.js",
+    "build": "esbuild mcp-server.js --bundle --outdir=dist --format=esm --platform=node --minify --external:@modelcontextprotocol/sdk --external:axios --external:dotenv --tree-shaking=false",
+    "build:watch": "npm run build -- --watch"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +24,7 @@
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
+    "esbuild": "^0.27.2",
     "nodemon": "^3.1.10"
   }
 }
